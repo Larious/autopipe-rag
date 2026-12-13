@@ -1,0 +1,53 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: autopipe-rag-pgvector
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-autopipe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-autopipe}
+      POSTGRES_DB: ${POSTGRES_DB:-autopipe_rag}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgvector_data:/var/lib/postgresql/data
+      - ./sql/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-autopipe} -d ${POSTGRES_DB:-autopipe_rag}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    container_name: autopipe-rag-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      VECTOR_BACKEND: ${VECTOR_BACKEND:-pgvector}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-autopipe}:${POSTGRES_PASSWORD:-autopipe}@postgres:5432/${POSTGRES_DB:-autopipe_rag}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-fastembed}
+      LLM_PROVIDER: ${LLM_PROVIDER:-extractive}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.6
+    container_name: autopipe-rag-qdrant
+    profiles: ["qdrant"]
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+volumes:
+  pgvector_data:
+  qdrant_data:
